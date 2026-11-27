@@ -1,0 +1,46 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Job {
+  id             String    @id @default(cuid())
+  name           String
+  url            String
+  method         String    @default("GET")
+  headers        Json?
+  body           String?
+  intervalSeconds Int      @default(300)
+  timeoutSeconds Int       @default(30)
+  retryCount     Int       @default(2)
+  enabled        Boolean   @default(true)
+  nextRunAt      DateTime  @default(now())
+  lastRunAt      DateTime?
+  lastStatus     String?
+  lastResponseCode Int?
+  lastLatencyMs  Int?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  runs           JobRun[]
+
+  @@index([enabled, nextRunAt])
+}
+
+model JobRun {
+  id             String   @id @default(cuid())
+  jobId          String
+  job            Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  startedAt      DateTime @default(now())
+  finishedAt     DateTime?
+  status         String
+  responseCode   Int?
+  responseTimeMs Int?
+  attemptNumber  Int      @default(1)
+  errorMessage   String?
+
+  @@index([jobId, startedAt])
+}
