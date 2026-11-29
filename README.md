@@ -16,15 +16,13 @@ Cronoss schedules HTTP requests to endpoints you operate and keeps a record of w
 
 4. **Configure Clerk → two keys.** In the [Clerk dashboard](https://dashboard.clerk.com/), create an application, enable an email sign-in method, then open **API keys** for the development instance. Copy the **Publishable key** (`pk_test_…`) to `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and the **Secret key** (`sk_test_…`) to `CLERK_SECRET_KEY`. Leave the sign-in and sign-up paths in the template as they are. No webhook, OAuth client secret, or user table setup is required.
 
-5. **Approve a real target → `CRONOSS_ALLOWED_TARGETS`.** Enter an exact HTTPS URL **you control**, e.g. `https://api.your-domain.com/health`. The job form offers these entries as a dropdown. Separate multiple URLs with commas. Use a stable, non-redirecting endpoint without embedded credentials, query parameters, or fragments. An empty list intentionally permits no jobs.
-
-6. **Generate `CRONOSS_ENCRYPTION_KEY`.** Run this locally, paste the 64-character result into `.env`, and keep it backed up. Changing or losing it prevents existing encrypted bodies and headers from being read.
+5. **Generate `CRONOSS_ENCRYPTION_KEY`.** Run this locally, paste the 64-character result into `.env`, and keep it backed up. Changing or losing it prevents existing encrypted bodies and headers from being read.
 
    ```sh
    node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
    ```
 
-7. **Create the schema and start the app.**
+6. **Create the schema and start the app.**
 
    ```sh
    npm run db:setup
@@ -35,17 +33,22 @@ Cronoss schedules HTTP requests to endpoints you operate and keeps a record of w
 
 ## Try one complete workflow
 
-- Choose **New job**, name it, select an approved URL, and leave the method as `GET`. Use a one-minute interval for a quick test. The first run is due immediately; allow a poll cycle.
+**Recipes in New job:** Choose **Render service check** for a direct backend route such as `/ping` (10-minute interval, 90-second timeout), **Supabase database check** for a daily read-only SQL RPC using a publishable key, or **Custom HTTP task**. Each preset is editable. The Supabase recipe includes the SQL to create a function that returns `1` without reading application tables. A successful ping proves the endpoint answered at that time; provider sleep policies and free-tier quotas still apply.
+
+- Choose **New job**, name it, paste your own public HTTPS URL, and leave the method as `GET`. Use a one-minute interval for a quick test. The first run is due immediately; allow a poll cycle. Every signed-in user can do this without asking the operator to add a URL. The former `CRONOSS_ALLOWED_TARGETS` variable is no longer read.
 - Open the job to see its attempts. **Pause** stops future scheduled runs; **Run now** still works while paused. Edit the schedule, resume it, or delete it and its history. Create a new job to change the destination or credentials.
 - In a second browser profile, sign in with another account. Its register should be empty, and opening the first account’s job URL should report “Job not found.”
 - Open `/api/health` for database availability. A 200 means the web process can query the database; it is not a worker heartbeat.
 
 ## Operation and limits
 
+For a step-by-step [Supabase health check and first production deployment](docs/SETUP_AND_HOSTING.md), including the exact job settings and Render commands, see the deployment guide.
+
 - Run on a continuously running Node.js service with PostgreSQL. Set the same environment values on the host, use Clerk **production** keys/domain for a real deployment, run `npm ci`, `npm run db:setup`, `npm run build`, then `npm start`. Public Clerk values must be present **at build time** as well as runtime. A sleeping or serverless-only deployment will miss intervals.
 - The worker checks for due jobs every 15 seconds, up to 10 per batch. Jobs use fixed intervals measured from completion, not calendar cron expressions. It does not replay every interval missed during downtime. Set `CRONOSS_SCHEDULER=off` to run a web instance without the poller.
 - `GET` and `HEAD` can retry network errors, timeouts, 408, 429, and 5xx with exponential backoff. Mutating requests do not automatically retry. A lease limits overlapping attempts; it does **not** guarantee exactly-once delivery after a crash.
-- Designed for trusted accounts and operator-owned targets. Use Clerk’s restricted sign-up mode for a shared deployment. The allowlist is not a sandbox for user-controlled DNS. Before unrestricted public signup, add per-account quotas/rate limits, egress network controls, a retention policy, and account-deletion cleanup. History is retained until the job is deleted. A timeout does not undo work already started by the target.
+- **Public workspaces:** allow sign-ups in your production Clerk instance and share your deployed Cronoss URL. Each account can store 20 jobs. Manual runs have a 30-second cooldown after completion. Users should only schedule endpoints they are authorized to call. Use provider-level outbound network controls and ingress rate limits for a public deployment. History is retained until the job is deleted.
+- **Network policy:** job URLs use HTTPS on port 443 with a public domain and public IPv4 DNS records. Credentials belong in encrypted headers, not the URL. Query strings, fragments, IP literals, private network destinations, and following redirects are unsupported. At each attempt the worker connects to a checked IP and verifies TLS against the original hostname.
 - **Existing data:** setup assumes an empty database. If upgrading the old shared schema, stop the old worker and back up first. For an exact match to the initial migration, baseline it with `npx prisma migrate resolve --applied 20261129000100_initial` before deploying the ownership migration. Do not baseline a mismatched schema or reset a database with data. Legacy jobs remain unowned, disabled and inaccessible; recreate them under the right account, then separately retire any old plaintext credentials/backups.
 
 ## Checks and troubleshooting
@@ -58,8 +61,9 @@ npm run build
 
 `npm test` always checks validation, target policy, and encryption. To include the lease/retry integration test, use a **separate disposable database**: set `TEST_DATABASE_URL` in your shell, run `DATABASE_URL="$TEST_DATABASE_URL" npm run db:setup`, then `npm test`. The test uses real PostgreSQL and a simulated HTTP target.
 
-- **No endpoints in the form?** Check the allowlist syntax and restart Next.js.
+- **Endpoint rejected?** Use the backend’s direct HTTPS health URL. Check its DNS A records point to public addresses. For a Render backend behind a Vercel frontend, a cached frontend page may never call Render.
 - **No automatic runs?** Check `/api/health`, migrations, the job’s enabled state, and that the Node process is awake with the scheduler on.
+- **Manual success, scheduled “Target is no longer approved”?** That wording came from the retired allowlist worker, before any network request. Stop/restart any old Cronoss processes attached to the same database (including previous deployments). Run `npm run db:setup` and launch the current build. In development use `npm run dev`: it restarts the Node process on worker source edits, while ordinary UI edits still hot-reload. In production redeploy the app **and every scheduler** from the same revision. Wait for the next due time without clicking Run now; a new **scheduled** row should appear. Older records have an unrecorded trigger.
 - **Clerk cannot load?** Confirm both keys come from the same application and instance. Restart dev, or rebuild if you changed a public key in production.
 
 Read [Project learnings & interview notes](docs/LEARNINGS.md) for the design walkthrough and a resume bullet. [Project plan](docs/PROJECT_PLAN.md) preserves the original roadmap.
