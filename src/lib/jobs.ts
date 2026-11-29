@@ -5,7 +5,7 @@ export const jobSchema = z.object({
   url: z.url({ protocol: /^https$/ }).max(2048),
   method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]),
   // Only application headers: routing, hop-by-hop and proxy headers are not user input.
-  headers: z.partialRecord(z.enum(["authorization", "content-type", "accept", "x-api-key"]), z.string().max(4096).regex(/^[\x20-\x7e]*$/)).optional(),
+  headers: z.partialRecord(z.enum(["authorization", "content-type", "accept", "x-api-key", "apikey"]), z.string().max(4096).regex(/^[\x20-\x7e]*$/)).optional(),
   body: z.string().max(10000).optional().nullable(),
   intervalSeconds: z.number().int().min(60).max(86400 * 30),
   timeoutSeconds: z.number().int().min(5).max(120),

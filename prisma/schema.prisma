@@ -44,6 +44,7 @@ model JobRun {
   responseCode   Int?
   responseTimeMs Int?
   attemptNumber  Int      @default(1)
+  trigger        String?  // scheduled or manual; null for older workers
   errorMessage   String?
 
   @@index([jobId, startedAt])

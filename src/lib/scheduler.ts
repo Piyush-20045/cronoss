@@ -6,6 +6,7 @@ const runtime = globalThis as typeof globalThis & { cronossStarted?: boolean };
 export function startScheduler() {
   if (runtime.cronossStarted || process.env.CRONOSS_SCHEDULER === "off" || process.env.NODE_ENV === "test") return;
   runtime.cronossStarted = true;
+  console.info("Cronoss scheduler online: public HTTPS targets, 15s polling, run triggers recorded.");
   let polling = false;
   async function tick() {
     if (polling) return;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 export type Job = { id: string; name: string; url: string; method: string; intervalSeconds: number; timeoutSeconds: number; retryCount: number; enabled: boolean; lastStatus: string | null; nextRunAt: string; lastRunAt: string | null; lastLatencyMs: number | null; lastResponseCode: number | null };
-export type Run = { id: string; status: string; responseCode: number | null; responseTimeMs: number | null; startedAt: string; attemptNumber: number; errorMessage: string | null };
+export type Run = { id: string; status: string; trigger: string | null; responseCode: number | null; responseTimeMs: number | null; startedAt: string; attemptNumber: number; errorMessage: string | null };
 
 export async function api<T>(url: string, method = "GET", body?: unknown): Promise<T> {
   const res = await fetch(url, { method, cache: "no-store", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });

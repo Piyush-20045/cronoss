@@ -17,7 +17,7 @@ function Recorder() {
 }
 
 const steps = [
-  ["Set the interval", "Choose an approved endpoint, a request method, and how often to call it."],
+  ["Set the interval", "Paste your service’s HTTPS endpoint, choose a request method, and set how often to call it."],
   ["Leave it on watch", "The worker picks up due jobs, enforces timeouts, and backs off between retries."],
   ["Read the record", "Inspect each attempt’s status, response code, and latency in your own workspace."],
 ];
