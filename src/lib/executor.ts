@@ -1,59 +1,61 @@
 import { db } from "@/lib/db";
 import { nextRunFrom } from "@/lib/jobs";
+import { unseal } from "@/lib/request-config";
+import { allowedTarget } from "@/lib/target";
 
-const RETRYABLE_CODES = new Set([408, 429]);
+const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-function isRetryable(error: unknown, responseCode?: number) {
-  return Boolean(error) || (responseCode !== undefined && (RETRYABLE_CODES.has(responseCode) || responseCode >= 500));
-}
+export async function executeJob(id: string, ownerId: string, scheduled: boolean) {
+  const job = await db.job.findUnique({ where: { id, ownerId } });
+  if (!job) return "missing";
+  const now = new Date();
+  // One atomic claim covers both Run now and the poller. Expiry recovers a crashed worker.
+  // 15 minutes exceeds six maximum-length attempts plus all five backoff delays.
+  const lockedUntil = new Date(now.getTime() + 15 * 60_000);
+  const claim = await db.job.updateMany({ where: {
+    id, ownerId, ...(scheduled && { enabled: true, nextRunAt: { lte: now } }),
+    OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }],
+  }, data: { lockedUntil } });
+  if (!claim.count) return "busy";
 
-export async function executeJob(jobId: string) {
-  const job = await db.job.findUnique({ where: { id: jobId } });
-  if (!job) throw new Error("Job not found");
-
-  let lastError: string | undefined;
-  let finalCode: number | undefined;
-  let finalLatency: number | undefined;
-  let finalStatus = "failed";
-
-  for (let attempt = 1; attempt <= job.retryCount + 1; attempt++) {
-    const startedAt = new Date();
-    const run = await db.jobRun.create({ data: { jobId, status: "running", attemptNumber: attempt, startedAt } });
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), job.timeoutSeconds * 1000);
-
-    try {
-      const response = await fetch(job.url, {
-        method: job.method,
-        headers: (job.headers as Record<string, string> | null) ?? {},
-        body: ["GET", "HEAD"].includes(job.method) ? undefined : job.body ?? undefined,
-        signal: controller.signal,
-      });
-      const latency = Date.now() - startedAt.getTime();
-      finalCode = response.status;
-      finalLatency = latency;
-      finalStatus = response.ok ? "success" : "failed";
-      lastError = response.ok ? undefined : `Target returned HTTP ${response.status}`;
-      await db.jobRun.update({ where: { id: run.id }, data: { status: finalStatus, responseCode: response.status, responseTimeMs: latency, finishedAt: new Date(), errorMessage: lastError } });
-
-      if (response.ok || !isRetryable(undefined, response.status) || attempt > job.retryCount) break;
-    } catch (error) {
-      finalLatency = Date.now() - startedAt.getTime();
-      lastError = error instanceof Error ? error.name === "AbortError" ? `Request timed out after ${job.timeoutSeconds}s` : error.message : "Request failed";
-      await db.jobRun.update({ where: { id: run.id }, data: { status: "failed", responseTimeMs: finalLatency, finishedAt: new Date(), errorMessage: lastError } });
-      if (!isRetryable(error) || attempt > job.retryCount) break;
-    } finally {
-      clearTimeout(timeout);
+  let responseCode: number | null = null, latencyMs = 0, error: string | null = null;
+  try {
+    for (let attempt = 1; attempt <= job.retryCount + 1; attempt++) {
+      const startedAt = new Date();
+      const run = await db.jobRun.create({ data: { jobId: id, startedAt, attemptNumber: attempt, status: "running" } });
+      let retry = false;
+      responseCode = null;
+      error = null;
+      try {
+        if (!allowedTarget(job.url)) throw new Error("Target is no longer approved.");
+        const config = unseal(job.requestConfig);
+        // A lost response does not prove a mutation failed. Auto-retry only reads.
+        retry = ["GET", "HEAD"].includes(job.method);
+        const response = await fetch(job.url, { method: job.method, headers: config.headers,
+          body: retry ? undefined : config.body, redirect: "manual", cache: "no-store",
+          signal: AbortSignal.timeout(job.timeoutSeconds * 1000),
+        });
+        responseCode = response.status;
+        error = response.ok ? null : `Target returned HTTP ${response.status}`;
+        retry &&= [408, 429].includes(response.status) || response.status >= 500;
+        // The monitor measures time to response headers and never stores response payloads.
+        await response.body?.cancel();
+      } catch (cause) {
+        error = !allowedTarget(job.url) ? "Target is no longer approved." :
+          cause instanceof Error && ["TimeoutError", "AbortError"].includes(cause.name) ? "Request timed out." : "Request failed. Check the endpoint and request settings.";
+      }
+      latencyMs = Date.now() - startedAt.getTime();
+      await db.jobRun.update({ where: { id: run.id }, data: { finishedAt: new Date(), status: error ? "failed" : "success",
+        responseTimeMs: latencyMs, responseCode, errorMessage: error } });
+      if (!error || !retry || attempt > job.retryCount) break;
+      await delay(1000 * 2 ** (attempt - 1));
     }
-
-    await new Promise((resolve) => setTimeout(resolve, Math.min(30000, 1000 * 2 ** (attempt - 1))));
+    const finished = new Date();
+    const status = error ? "failed" : "success";
+    await db.job.updateMany({ where: { id, ownerId, lockedUntil }, data: { lastStatus: status,
+      lastRunAt: finished, lastLatencyMs: latencyMs, lastResponseCode: responseCode, nextRunAt: nextRunFrom(finished, job.intervalSeconds) } });
+    return { status, responseCode, latencyMs, error };
+  } finally {
+    await db.job.updateMany({ where: { id, lockedUntil }, data: { lockedUntil: null } });
   }
-
-  const finishedAt = new Date();
-  await db.job.update({
-    where: { id: jobId },
-    data: { lastRunAt: finishedAt, lastStatus: finalStatus, lastResponseCode: finalCode, lastLatencyMs: finalLatency, nextRunAt: nextRunFrom(finishedAt, job.intervalSeconds) },
-  });
-
-  return { status: finalStatus, responseCode: finalCode, latencyMs: finalLatency, error: lastError };
 }

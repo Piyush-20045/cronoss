@@ -1,17 +1,26 @@
 import { db } from "@/lib/db";
 import { executeJob } from "@/lib/executor";
 
-let started = false;
+const runtime = globalThis as typeof globalThis & { cronossStarted?: boolean };
 
 export function startScheduler() {
-  if (started || process.env.NODE_ENV === "test") return;
-  started = true;
-
-  const tick = async () => {
-    const jobs = await db.job.findMany({ where: { enabled: true, nextRunAt: { lte: new Date() } }, take: 10 });
-    await Promise.allSettled(jobs.map((job) => executeJob(job.id)));
-  };
-
+  if (runtime.cronossStarted || process.env.CRONOSS_SCHEDULER === "off" || process.env.NODE_ENV === "test") return;
+  runtime.cronossStarted = true;
+  let polling = false;
+  async function tick() {
+    if (polling) return;
+    polling = true;
+    try {
+      const now = new Date();
+      const jobs = await db.job.findMany({ where: { enabled: true, ownerId: { not: null }, nextRunAt: { lte: now },
+        OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }] },
+        orderBy: { nextRunAt: "asc" }, take: 10, select: { id: true, ownerId: true } });
+      const results = await Promise.allSettled(jobs.map(job => executeJob(job.id, job.ownerId!, true)));
+      if (results.some(result => result.status === "rejected")) console.error("Cronoss: could not persist a job execution.");
+    } catch {
+      console.error("Cronoss: polling failed. Check DATABASE_URL and apply the migrations.");
+    } finally { polling = false; }
+  }
   void tick();
-  setInterval(() => void tick(), 15000);
+  setInterval(() => void tick(), 15_000).unref();
 }

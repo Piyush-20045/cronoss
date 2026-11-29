@@ -1,15 +1,24 @@
-import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { failure, invalidTarget, jobFields, withOwner } from "@/lib/job-api";
 import { jobSchema } from "@/lib/jobs";
+import { seal } from "@/lib/request-config";
+import { allowedTarget } from "@/lib/target";
 
-export async function GET() {
-  const jobs = await db.job.findMany({ orderBy: { createdAt: "desc" }, include: { runs: { orderBy: { startedAt: "desc" }, take: 1 } } });
-  return NextResponse.json(jobs);
+export function GET() {
+  return withOwner(async ownerId => Response.json(await db.job.findMany({
+    where: { ownerId }, select: jobFields, orderBy: { createdAt: "desc" },
+  })));
 }
 
-export async function POST(request: Request) {
-  const parsed = jobSchema.safeParse(await request.json());
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid job" }, { status: 400 });
-  const job = await db.job.create({ data: { ...parsed.data, nextRunAt: new Date() } });
-  return NextResponse.json(job, { status: 201 });
+export function POST(request: Request) {
+  return withOwner(async ownerId => {
+    const parsed = jobSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return failure(parsed.error.issues[0].message, 400);
+    const { body, headers, ...job } = parsed.data;
+    if (!allowedTarget(job.url)) return invalidTarget();
+    const created = await db.job.create({
+      data: { ...job, ownerId, requestConfig: seal({ body, headers }) }, select: jobFields,
+    });
+    return Response.json(created, { status: 201 });
+  });
 }

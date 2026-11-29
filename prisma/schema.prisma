@@ -9,6 +9,9 @@ datasource db {
 
 model Job {
   id             String    @id @default(cuid())
+  ownerId        String?   // Legacy jobs stay unassigned and cannot run.
+  lockedUntil    DateTime?
+  requestConfig  String?   // Encrypted headers and body; never sent to the dashboard.
   name           String
   url            String
   method         String    @default("GET")
@@ -28,6 +31,7 @@ model Job {
   runs           JobRun[]
 
   @@index([enabled, nextRunAt])
+  @@index([ownerId, createdAt])
 }
 
 model JobRun {

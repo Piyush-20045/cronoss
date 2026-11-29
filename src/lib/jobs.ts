@@ -2,14 +2,15 @@ import { z } from "zod";
 
 export const jobSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  url: z.string().url(),
+  url: z.url({ protocol: /^https$/ }).max(2048),
   method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]),
-  headers: z.record(z.string(), z.string()).optional().default({}),
+  // Only application headers: routing, hop-by-hop and proxy headers are not user input.
+  headers: z.partialRecord(z.enum(["authorization", "content-type", "accept", "x-api-key"]), z.string().max(4096).regex(/^[\x20-\x7e]*$/)).optional(),
   body: z.string().max(10000).optional().nullable(),
-  intervalSeconds: z.coerce.number().int().min(60).max(60 * 24 * 30),
-  timeoutSeconds: z.coerce.number().int().min(5).max(120),
-  retryCount: z.coerce.number().int().min(0).max(5),
-});
+  intervalSeconds: z.number().int().min(60).max(86400 * 30),
+  timeoutSeconds: z.number().int().min(5).max(120),
+  retryCount: z.number().int().min(0).max(5),
+}).strict();
 
 export type JobInput = z.infer<typeof jobSchema>;
 

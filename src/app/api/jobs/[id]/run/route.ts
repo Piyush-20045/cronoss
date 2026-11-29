@@ -1,8 +1,11 @@
-import { NextResponse } from "next/server";
 import { executeJob } from "@/lib/executor";
+import { failure, missing, withOwner } from "@/lib/job-api";
 
-export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  try { return NextResponse.json(await executeJob(id)); }
-  catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Execution failed" }, { status: 404 }); }
+export function POST(_: Request, { params }: RouteContext<"/api/jobs/[id]/run">) {
+  return withOwner(async ownerId => {
+    const result = await executeJob((await params).id, ownerId, false);
+    if (result === "missing") return missing();
+    if (result === "busy") return failure("This job is already running.", 409);
+    return Response.json(result);
+  });
 }
