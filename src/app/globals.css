@@ -10,7 +10,8 @@ button, input, select, textarea { font: inherit; }
 button,summary { cursor: pointer; }
 button:disabled { cursor: wait; opacity: .65; }
 :focus-visible { outline: 3px solid #ba622b; outline-offset: 3px; }
-.sheet { max-width: 1240px; margin: auto; padding: 0 clamp(18px,5vw,72px); }
+.sheet, .auth-frame { width: 100%; max-width: 1536px; margin-inline: auto; }
+.sheet { padding-inline: clamp(16px, 2vw, 32px); }
 .mast,.foot,.mast nav,.actions,.brand,.button,.text-link,.heading,.list-head,.section-label,.kicker,.recorder-caption { display: flex; align-items: center; }
 .mast,.foot,.heading,.list-head,.recorder-caption { justify-content: space-between; gap: 16px; }
 .mast { min-height: 82px; border-bottom: 1px solid var(--ink); }
