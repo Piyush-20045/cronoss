@@ -1,45 +1,56 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Activity, ArrowUpRight, CheckCircle2, Clock3, Globe2, Loader2, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
+import { useState } from "react";
+import Link from "next/link";
+import { ArrowUpRight, Plus, Radio } from "lucide-react";
+import { api, type Job, messageOf, useSnapshot } from "@/lib/workspace-client";
+import { formatInterval } from "@/lib/jobs";
 
-interface Job { id: string; name: string; url: string; method: string; intervalSeconds: number; timeoutSeconds: number; retryCount: number; enabled: boolean; nextRunAt: string; lastRunAt?: string; lastStatus?: string; lastResponseCode?: number; lastLatencyMs?: number; }
+const loadJobs = () => api<Job[]>("/api/jobs");
 
-const intervals = [{ value: 300, label: "Every 5 minutes" }, { value: 900, label: "Every 15 minutes" }, { value: 3600, label: "Every hour" }, { value: 86400, label: "Every day" }];
-const initialForm = { name: "", url: "", method: "GET", intervalSeconds: 300, timeoutSeconds: 30, retryCount: 2, body: "", headers: {} };
-
-function relative(date?: string) { if (!date) return "—"; const diff = Date.now() - new Date(date).getTime(); const mins = Math.round(diff / 60000); return mins < 1 ? "just now" : `${mins}m ago`; }
-function interval(seconds: number) { return intervals.find((item) => item.value === seconds)?.label ?? `Every ${Math.round(seconds / 60)} minutes`; }
-
-export default function Dashboard() {
-  const [jobs, setJobs] = useState<Job[]>([]); const [form, setForm] = useState(initialForm); const [showForm, setShowForm] = useState(false); const [loading, setLoading] = useState(true); const [saving, setSaving] = useState(false); const [message, setMessage] = useState("");
-  async function load() { setLoading(true); const response = await fetch("/api/jobs", { cache: "no-store" }); if (response.ok) setJobs(await response.json()); setLoading(false); }
-  useEffect(() => {
-    let cancelled = false;
-    async function loadInitialJobs() {
-      const response = await fetch("/api/jobs", { cache: "no-store" });
-      if (!cancelled && response.ok) setJobs(await response.json());
-      if (!cancelled) setLoading(false);
-    }
-    void loadInitialJobs();
-    return () => { cancelled = true; };
-  }, []);
-  async function createJob(event: React.FormEvent) { event.preventDefault(); setSaving(true); setMessage(""); const response = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) }); if (response.ok) { setForm(initialForm); setShowForm(false); setMessage("Job created and queued for its first run."); await load(); } else { const data = await response.json(); setMessage(data.error ?? "Could not create job."); } setSaving(false); }
-  async function toggle(job: Job) { await fetch(`/api/jobs/${job.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !job.enabled }) }); await load(); }
-  async function run(job: Job) { setMessage(`Running ${job.name}…`); await fetch(`/api/jobs/${job.id}/run`, { method: "POST" }); setMessage(`${job.name} finished.`); await load(); }
-  async function remove(job: Job) { if (!window.confirm(`Delete ${job.name}?`)) return; await fetch(`/api/jobs/${job.id}`, { method: "DELETE" }); await load(); }
-  const active = jobs.filter((job) => job.enabled).length; const healthy = jobs.filter((job) => job.lastStatus === "success").length;
-  return <main className="min-h-screen bg-[#f6f8fb] text-[#162033]">
-    <header className="border-b border-[#e4e9f0] bg-white"><div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5"><div className="flex items-center gap-3"><div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#155eef] text-white"><Activity size={20} /></div><div><div className="text-lg font-bold tracking-tight">cronoss</div><div className="text-[11px] uppercase tracking-[0.2em] text-[#8290a5]">Reliable job runner</div></div></div><div className="flex items-center gap-4 text-sm text-[#65748b]"><span className="hidden sm:inline">Worker online</span><span className="flex items-center gap-2 rounded-full bg-[#ecfdf3] px-3 py-1.5 text-xs font-semibold text-[#137333]"><span className="h-2 w-2 rounded-full bg-[#22c55e]" />Operational</span></div></div></header>
-    <div className="mx-auto max-w-7xl px-6 py-10"><div className="mb-10 flex flex-col justify-between gap-5 md:flex-row md:items-end"><div><p className="mb-2 text-sm font-semibold text-[#155eef]">Command center</p><h1 className="text-4xl font-bold tracking-[-0.04em] text-[#10203d]">Keep your services awake.</h1><p className="mt-3 max-w-xl text-[15px] leading-7 text-[#6b7a90]">Schedule lightweight HTTP requests, monitor every run, and know when a target needs your attention.</p></div><button onClick={() => setShowForm(true)} className="flex items-center justify-center gap-2 rounded-xl bg-[#155eef] px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-200 transition hover:bg-[#0f4fd4]"><Plus size={18} />New job</button></div>
-      {message && <div className="mb-6 rounded-xl border border-[#cfe0ff] bg-[#eff6ff] px-4 py-3 text-sm text-[#155eef]">{message}</div>}
-      <section className="mb-8 grid gap-4 sm:grid-cols-3"><Stat icon={<Globe2 size={19} />} label="Total jobs" value={jobs.length} detail={`${active} active`} /><Stat icon={<CheckCircle2 size={19} />} label="Healthy targets" value={healthy} detail="Based on latest run" /><Stat icon={<Clock3 size={19} />} label="Scheduler" value="15s" detail="Polling interval" /></section>
-      <section className="overflow-hidden rounded-2xl border border-[#e4e9f0] bg-white shadow-sm"><div className="flex items-center justify-between border-b border-[#edf0f4] px-6 py-5"><div><h2 className="font-bold text-[#1b2a43]">Your jobs</h2><p className="mt-1 text-sm text-[#8290a5]">Every request is recorded and retryable.</p></div><button onClick={() => void load()} className="rounded-lg p-2 text-[#8290a5] hover:bg-[#f2f5f9] hover:text-[#155eef]"><RefreshCw size={17} /></button></div>{loading ? <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#155eef]" /></div> : jobs.length === 0 ? <Empty onCreate={() => setShowForm(true)} /> : <div className="divide-y divide-[#edf0f4]">{jobs.map((job) => <article key={job.id} className="flex flex-col gap-5 px-6 py-5 lg:flex-row lg:items-center lg:justify-between"><div className="min-w-0 flex-1"><div className="flex items-center gap-3"><span className={`h-2.5 w-2.5 rounded-full ${job.enabled ? job.lastStatus === "failed" ? "bg-[#f59e0b]" : "bg-[#22c55e]" : "bg-[#b5becb]"}`} /><h3 className="truncate font-semibold text-[#20304a]">{job.name}</h3><span className="rounded-md bg-[#f1f4f8] px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[#718198]">{job.method}</span></div><a href={job.url} target="_blank" className="mt-2 flex max-w-xl items-center gap-1 truncate text-sm text-[#718198] hover:text-[#155eef]">{job.url}<ArrowUpRight size={13} /></a></div><div className="grid grid-cols-2 gap-6 text-sm sm:grid-cols-4"><Metric label="Schedule" value={interval(job.intervalSeconds)} /><Metric label="Last run" value={relative(job.lastRunAt)} /><Metric label="Result" value={job.lastStatus === "success" ? `HTTP ${job.lastResponseCode}` : job.lastStatus ?? "Pending"} tone={job.lastStatus === "success" ? "green" : job.lastStatus === "failed" ? "amber" : "gray"} /><div className="flex items-end gap-1"><button onClick={() => void run(job)} className="rounded-lg border border-[#dbe2eb] px-3 py-2 text-xs font-semibold text-[#53647b] hover:border-[#155eef] hover:text-[#155eef]">Run now</button><button onClick={() => void toggle(job)} className="rounded-lg border border-[#dbe2eb] px-3 py-2 text-xs font-semibold text-[#53647b] hover:border-[#155eef] hover:text-[#155eef]">{job.enabled ? "Pause" : "Enable"}</button><button onClick={() => void remove(job)} className="rounded-lg p-2 text-[#9aa7b8] hover:bg-red-50 hover:text-red-600"><Trash2 size={15} /></button></div></div></article>)}</div>}</section>
-      <p className="mt-5 text-xs text-[#94a0b1]">MVP note: run Cronoss on an always-on Node.js service in production. The web process includes the scheduler for local development.</p>
-    </div>{showForm && <Modal form={form} setForm={setForm} saving={saving} onClose={() => setShowForm(false)} onSubmit={createJob} />}</main>
+function NewJob({ targets, done, cancel }: { targets: string[]; done: () => void; cancel: () => void }) {
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [method, setMethod] = useState("GET");
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setSaving(true); setError("");
+    try {
+      const headers = JSON.parse(String(form.get("headers") || "{}"));
+      await api("/api/jobs", "POST", { name: form.get("name"), url: form.get("url"), method,
+        intervalSeconds: Number(form.get("interval")) * 60, timeoutSeconds: Number(form.get("timeout")),
+        retryCount: Number(form.get("retries") ?? 0), body: form.get("body") || null, headers });
+      done();
+    } catch (err) { setError(err instanceof SyntaxError ? "Headers must be a valid JSON object." : messageOf(err)); }
+    finally { setSaving(false); }
+  }
+  return <form onSubmit={submit} className="panel stack" aria-label="Create a job"><h2>New job</h2>
+    <label>Name<input name="name" required maxLength={80} placeholder="Production health check" autoFocus /></label>
+    <label>Approved endpoint<select name="url" required>{targets.map(url => <option key={url}>{url}</option>)}</select></label>
+    {!targets.length && <p role="alert">Add an HTTPS URL to CRONOSS_ALLOWED_TARGETS and restart the server first.</p>}
+    <div className="form-grid"><label>Method<select value={method} onChange={e => setMethod(e.target.value)}>{["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].map(m => <option key={m}>{m}</option>)}</select></label>
+      <label>Interval (minutes)<input type="number" name="interval" defaultValue="5" min="1" max="43200" required /></label>
+      <label>Timeout (seconds)<input type="number" name="timeout" defaultValue="30" min="5" max="120" required /></label>
+      {["GET", "HEAD"].includes(method) && <label>Retries<input type="number" name="retries" defaultValue="2" min="0" max="5" required /></label>}</div>
+    <details><summary>Request settings</summary><div className="stack"><label>Optional headers (JSON)<textarea name="headers" spellCheck={false} placeholder={'{"accept":"application/json"}'} /></label>
+      <small>Allowed keys: accept, authorization, content-type, x-api-key. Values are encrypted when saved.</small>
+      {!["GET", "HEAD"].includes(method) && <label>Request body<textarea name="body" maxLength={10000}/></label>}</div></details>
+    {error && <p className="notice" role="alert">{error}</p>}
+    <div className="actions"><button className="button primary" disabled={saving || !targets.length}>{saving ? "Saving…" : "Create job"}</button><button type="button" className="button outline" onClick={cancel}>Cancel</button></div></form>;
 }
-function Stat({ icon, label, value, detail }: { icon: React.ReactNode; label: string; value: React.ReactNode; detail: string }) { return <div className="rounded-2xl border border-[#e4e9f0] bg-white p-5 shadow-sm"><div className="mb-4 flex items-center justify-between"><span className="text-sm font-medium text-[#718198]">{label}</span><span className="text-[#155eef]">{icon}</span></div><div className="text-3xl font-bold tracking-tight text-[#1b2a43]">{value}</div><div className="mt-1 text-xs text-[#94a0b1]">{detail}</div></div> }
-function Metric({ label, value, tone = "gray" }: { label: string; value: string; tone?: string }) { return <div><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#9aa7b8]">{label}</div><div className={`text-xs font-semibold ${tone === "green" ? "text-[#159447]" : tone === "amber" ? "text-[#c77d13]" : "text-[#53647b]"}`}>{value}</div></div> }
-function Empty({ onCreate }: { onCreate: () => void }) { return <div className="flex flex-col items-center justify-center px-6 py-20 text-center"><div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#eff6ff] text-[#155eef]"><Globe2 /></div><h3 className="font-bold text-[#20304a]">No jobs yet</h3><p className="mt-2 max-w-sm text-sm leading-6 text-[#8290a5]">Create your first health request and Cronoss will start keeping your service warm.</p><button onClick={onCreate} className="mt-6 text-sm font-semibold text-[#155eef]">Create a job →</button></div> }
-function Modal({ form, setForm, saving, onClose, onSubmit }: { form: typeof initialForm; setForm: React.Dispatch<React.SetStateAction<typeof initialForm>>; saving: boolean; onClose: () => void; onSubmit: (event: React.FormEvent) => void }) { const update = (key: string, value: string | number) => setForm((current) => ({ ...current, [key]: value })); return <div className="fixed inset-0 z-10 flex items-center justify-center bg-[#0d1b2e]/40 p-4 backdrop-blur-sm"><form onSubmit={onSubmit} className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"><div className="mb-6 flex items-start justify-between"><div><h2 className="text-xl font-bold text-[#1b2a43]">Create a job</h2><p className="mt-1 text-sm text-[#8290a5]">Cronoss will request this URL on schedule.</p></div><button type="button" onClick={onClose} className="text-[#94a0b1]"><XCircle size={20} /></button></div><div className="space-y-4"><Field label="Job name"><input required value={form.name} onChange={(e) => update("name", e.target.value)} placeholder="Production API health check" /></Field><Field label="Target URL"><input required type="url" value={form.url} onChange={(e) => update("url", e.target.value)} placeholder="https://api.example.com/health" /></Field><div className="grid grid-cols-2 gap-4"><Field label="Method"><select value={form.method} onChange={(e) => update("method", e.target.value)}>{["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].map((m) => <option key={m}>{m}</option>)}</select></Field><Field label="Schedule"><select value={form.intervalSeconds} onChange={(e) => update("intervalSeconds", Number(e.target.value))}>{intervals.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></Field></div><div className="grid grid-cols-2 gap-4"><Field label="Timeout"><input type="number" min="5" max="120" value={form.timeoutSeconds} onChange={(e) => update("timeoutSeconds", Number(e.target.value))} /></Field><Field label="Retries"><input type="number" min="0" max="5" value={form.retryCount} onChange={(e) => update("retryCount", Number(e.target.value))} /></Field></div>{form.method !== "GET" && form.method !== "HEAD" && <Field label="Request body (optional)"><textarea value={form.body} onChange={(e) => update("body", e.target.value)} placeholder='{"ping":"cronoss"}' /></Field>}</div><div className="mt-7 flex justify-end gap-3"><button type="button" onClick={onClose} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-[#65748b]">Cancel</button><button disabled={saving} className="rounded-xl bg-[#155eef] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{saving ? "Creating…" : "Create job"}</button></div></form></div> }
-function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="block text-sm font-semibold text-[#53647b]"><span className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#8290a5]">{label}</span>{children}</label> }
+
+export default function Dashboard({ targets }: { targets: string[] }) {
+  const { data, error, refresh } = useSnapshot(loadJobs);
+  const [adding, setAdding] = useState(false), [query, setQuery] = useState("");
+  const filtered = data?.filter(job => `${job.name} ${job.url}`.toLowerCase().includes(query.toLowerCase()));
+  return <><div className="heading"><div><p className="eyebrow kicker">Workspace / 01</p><h1>Job register<span>.</span></h1><p>Your scheduled requests and their latest readings.</p></div>
+    <button className="button primary" onClick={() => setAdding(v => !v)} aria-expanded={adding}><Plus size={16}/> New job</button></div>
+    {adding && <NewJob targets={targets} done={() => { setAdding(false); refresh(); }} cancel={() => setAdding(false)} />}
+    <div className="stats">{[["Registered", data?.length], ["On schedule", data?.filter(j => j.enabled).length], ["Last run failed", data?.filter(j => j.lastStatus === "failed").length]].map(([k,v]) => <div key={k}><small>{k}</small><strong>{v ?? "—"}</strong></div>)}</div>
+    <section aria-label="Monitored jobs"><div className="list-head"><h2>Monitored jobs</h2><input type="search" aria-label="Search jobs" placeholder="Search by name or URL" value={query} onChange={e => setQuery(e.target.value)} /></div>
+      {error && <p className="notice" role="alert">{error} <button onClick={refresh}>Retry</button></p>}
+      {!data && !error && <p role="status">Loading register…</p>}
+      {filtered?.length === 0 && <div className="empty"><Radio size={28}/><h3>{data?.length ? "No matching jobs" : "Your first reading starts here."}</h3><p>{data?.length ? "Try another name or URL." : "Create a job to start recording checks against your endpoint."}</p></div>}
+      {filtered?.map(job => <Link className="job-row" key={job.id} href={`/jobs/${job.id}`}><div><strong>{job.name}</strong><small>{job.method} · {job.url}</small></div><span>{formatInterval(job.intervalSeconds)}</span><b className="badge">{!job.enabled ? "Paused" : job.lastStatus ?? "Queued"}</b><ArrowUpRight size={16}/></Link>)}</section></>;
+}
