@@ -1,5 +1,7 @@
 # Cronoss
 
+> Historical plan for the original private MVP. For the implemented features and current setup, use the [README](../README.md) and [project learnings](LEARNINGS.md). Some items listed as future work below have since shipped.
+
 Cronoss is a focused HTTP job scheduler for keeping personal projects warm and observable. It can periodically request Supabase, Render, or any other HTTP endpoint, record every run, retry transient failures, and expose a small dashboard for control.
 
 ## MVP capabilities
