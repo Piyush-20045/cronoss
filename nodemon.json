@@ -2,7 +2,7 @@
   "watch": [
     "src/instrumentation.ts", "src/lib/scheduler.ts", "src/lib/executor.ts",
     "src/lib/target.ts", "src/lib/db.ts", "src/lib/jobs.ts", "src/lib/request-config.ts",
-    "prisma/schema.prisma"
+    "src/lib/history-retention.ts", "src/lib/history-policy.ts", "prisma/schema.prisma"
   ],
   "ext": "ts,prisma",
   "signal": "SIGTERM",

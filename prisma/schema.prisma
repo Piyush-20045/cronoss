@@ -48,4 +48,10 @@ model JobRun {
   errorMessage   String?
 
   @@index([jobId, startedAt])
+  @@index([startedAt])
+}
+
+model MaintenanceTask {
+  key             String   @id
+  lastCompletedAt DateTime
 }

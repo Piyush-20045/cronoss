@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { executeJob } from "@/lib/executor";
+import { cleanupHistory } from "@/lib/history-retention";
 
 const runtime = globalThis as typeof globalThis & { cronossStarted?: boolean };
 
@@ -24,4 +25,15 @@ export function startScheduler() {
   }
   void tick();
   setInterval(() => void tick(), 15_000).unref();
+  let cleaning = false;
+  async function maintain() {
+    if (cleaning) return;
+    cleaning = true;
+    try { await cleanupHistory(); }
+    catch { console.error("Cronoss: history cleanup failed; will retry in one hour."); }
+    finally { cleaning = false; }
+  }
+  // Check hourly, but the persisted daily gate permits only one sweep per 24 hours.
+  void maintain();
+  setInterval(() => void maintain(), 60 * 60_000).unref();
 }
