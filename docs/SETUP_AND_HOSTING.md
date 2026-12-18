@@ -1,28 +1,13 @@
-# Connect a Supabase project and deploy Cronoss
 
-## Check a Supabase database once a day
+## Recommended free deployment: an Oracle Always Free VM
 
-Leave Cronoss’s `DATABASE_URL` pointing to **Neon**. A monitored Supabase project is a job destination, not the database that stores schedules.
+Use an Always Free-eligible Ubuntu VM in your OCI home region (e.g. Ampere A1 Flex with 1 OCPU and 6 GB RAM). Check the [current limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) in the console before provisioning. Capacity isn't guaranteed and Oracle can reclaim idle instances. Unlike a serverless function, a VM can run the existing 15-second scheduler between web requests.
 
-1. In the Supabase project you want to monitor, open **SQL Editor → New query** and run:
+For a strictly zero-cost beta, run PostgreSQL on the same VM, listening locally, and keep off-VM backups. Continuous polling prevents Neon from sleeping: at 0.25 CU for 30 days it needs about 180 CU-hours, above the [Neon Free allowance](https://neon.com/docs/introduction/plans). If moving existing jobs, back up and restore the database and preserve `CRONOSS_ENCRYPTION_KEY` before switching the worker over. This is Cronoss’s database, **not users’ monitored Supabase databases**.
 
-   ```sql
-   create or replace function public.cronoss_ping()
-   returns integer language sql stable security invoker
-   as $$ select 1 $$;
+Install Node 24 LTS and PostgreSQL, clone the repo, and set `.env` from `.env.example` with your local Postgres connection and production Clerk keys. Run `npm ci`, `npm run db:setup`, and `npm run build`. Run `npm start` under systemd with automatic restart, put an HTTPS reverse proxy in front, and configure Clerk for that domain. Verify a **scheduled** run with your local dev scheduler switched off. Free hosting is suitable for a beta, not an uptime guarantee.
 
-   grant execute on function public.cronoss_ping() to anon;
-   ```
-
-   The function returns `1`. It does not read images, payment records, or users, and needs no changes to table permissions or row-level security policies.
-
-2. Copy the **Project URL** from Supabase’s **Connect** panel and the `sb_publishable_…` key from **Settings → API Keys**. The project’s Data API must be enabled and expose the schema containing the function (normally `public`).
-3. In Cronoss, select **New job → Supabase database check**. Name it, e.g. `Logofy database health`. For the endpoint, append `/rest/v1/rpc/cronoss_ping` to the Project URL. Paste the publishable key in the dedicated field; Cronoss adds the `apikey` header. Leave method **GET**, interval **1440 minutes**, timeout **30 seconds**, retries **2**. No request body or additional headers are needed.
-4. Select **Create job** and wait for the first **scheduled → HTTP 200** in history. A `404` usually means the function is missing or not exposed. For `401`/`403`, check the key belongs to that project and `anon` can execute the function. Never use a service-role key to work around a permission error.
-
-This checks that the database can execute a query. It is not a backup or a guarantee against provider pauses.
-
-## Recommended first deployment: one paid Render web service
+## Paid managed alternative: one Render web service
 
 Cronoss polls Neon every 15 seconds from inside its Node process. A non-sleeping Render web service runs both the Next.js app and the scheduler. You do not need a second worker service or another database.
 
